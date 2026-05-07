@@ -1,0 +1,6 @@
+Pattern,Vendor,Category,MatchType,FuzzyThreshold
+GDA STORES,GDA STORES,Retail,contains,80
+OOO TRADE KING,TRADE KING,Supplies,contains,80
+KLASS ABSOLUTE,KLASS ABSOLUTE,Supplies,contains,80
+Казначейство Министерства финансов,Ministry of Finance,Government,contains,90
+OSIYO TRADE BIZNES,OSIYO TRADE BIZNES,Supplies,contains,80

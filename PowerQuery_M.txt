@@ -1,0 +1,52 @@
+let
+    CompanyAccount = "20208000105280634001",
+    SourceFolder = "D:\\PROJECTS\\AAB\\",
+    Source = Folder.Files(SourceFolder),
+    ExcelFiles = Table.SelectRows(Source, each Text.EndsWith([Name], ".xls") or Text.EndsWith([Name], ".xlsx")),
+    Workbooks = Table.AddColumn(ExcelFiles, "Workbook", each Excel.Workbook(File.Contents([Folder Path] & [Name]), false)),
+    Sheets = Table.ExpandTableColumn(Workbooks, "Workbook", {"Name","Data"}, {"SheetName","Data"}),
+    // prefer Sheet0, fallback to first sheet
+    SheetsPreferred = Table.AddColumn(Sheets, "Preferred", each if Text.Lower([SheetName]) = "sheet0" then 1 else 0),
+    SortedSheets = Table.Sort(SheetsPreferred, {"Preferred", Order.Descending}),
+    Promoted = Table.AddColumn(SortedSheets, "Table", each try Table.PromoteHeaders([Data], [PromoteAllScalars=true]) otherwise [Data]),
+    Tables = Table.TransformColumns(Promoted, {"Table", each Table.TransformColumnTypes(_, {}), type table}),
+    Combined = Table.Combine(Tables[Table]),
+    // rename observed Russian headers to canonical English names
+    Renamed = Table.RenameColumns(Combined,{
+        {"ID","TransactionID"},
+        {"Номер документа","DocumentNumber"},
+        {"Дата документа","DocumentDate"},
+        {"Банк плательщика","PayerBank"},
+        {"Счет плательщика","PayerAccount"},
+        {"Счет плательщика.1","PayerAccountAlt"},
+        {"Наименование клиента","ClientName"},
+        {"Банк получателя","PayeeBank"},
+        {"Счет получателя","PayeeAccount"},
+        {"Счет получателя.1","PayeeAccountAlt"},
+        {"Наименование корреспондента","CounterpartyName"},
+        {"Сумма платежа","Amount"},
+        {"Состояние","Status"},
+        {"ИНН получателя","RecipientINN"},
+        {"Тип документа","DocumentType"},
+        {"Назначение платежа","PaymentPurpose"},
+        {"Дата проведения документа","PostedDateTime"}
+    }, MissingField.Ignore),
+    // replace non-breaking spaces and trim
+    CleanText = Table.TransformColumns(Renamed, List.Transform(Table.ColumnNames(Renamed), each {_, each Text.Trim(Text.Replace(Text.From(_), Character.FromNumber(160), " ")), type text})),
+    // parse dates (DocumentDate may be dd.MM.yyyy; PostedDateTime may include time)
+    ParseDates = Table.TransformColumns(CleanText,{
+        {"DocumentDate", each try Date.FromText(Text.Replace(_,"-",".")) otherwise try Date.From(Text.Range(_,0,10)) otherwise null, type nullable date},
+        {"PostedDateTime", each try DateTime.FromText(Text.Replace(_,"-",".")) otherwise null, type nullable datetime}
+    }),
+    // parse Amount: remove spaces, replace comma with dot, cast to number
+    ParseAmount = Table.TransformColumns(ParseDates, {{"Amount", each try Number.From(Text.Replace(Text.Replace(Text.From(_), "\u00A0", ""), ",", ".")) otherwise null, type nullable number}}),
+    // add SourceFile/SourceSheet metadata
+    WithMeta = Table.AddColumn(ParseAmount, "SourceFile", each [File Name]),
+    WithMeta2 = Table.AddColumn(WithMeta, "SourceSheet", each [SheetName]),
+    // infer Direction using company account
+    Direction = Table.AddColumn(WithMeta2, "Direction", each if Text.Trim(Text.From([PayeeAccount]??"")) = CompanyAccount then "Inbound" else if Text.Trim(Text.From([PayerAccount]??"")) = CompanyAccount then "Outbound" else "Unknown"),
+    // exceptions: non-posted or unknown direction
+    Exceptions = Table.AddColumn(Direction, "IsException", each (Text.From([Status]) <> "Проведен") or ([Direction] = "Unknown")),
+    Final = Table.SelectColumns(Exceptions, List.Intersect({Table.ColumnNames(Exceptions), {"TransactionID","DocumentNumber","DocumentDate","PostedDateTime","PayerBank","PayerAccount","PayerAccountAlt","PayeeBank","PayeeAccount","PayeeAccountAlt","ClientName","CounterpartyName","Amount","Currency","Status","RecipientINN","DocumentType","PaymentPurpose","Direction","IsException","SourceFile","SourceSheet"}}))
+in
+    Final
