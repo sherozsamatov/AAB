@@ -14,6 +14,8 @@ h1{font-size:20px;margin-bottom:8px}
 .year h2{cursor:pointer;user-select:none}
 .year.collapsed h2{opacity:0.75}
 .year.collapsed + .cards{display:none}
+/* also handle case where a .year-total is inserted between the year and the cards */
+.year.collapsed + .year-total + .cards{display:none}
 .year h2 .chev{display:inline-flex;align-items:center;margin-right:8px;width:18px;height:18px;transform:rotate(0deg);transition:transform .18s ease}
 .year h2 .chev svg{width:100%;height:100%;fill:var(--accent)}
 .year.collapsed h2 .chev{transform:rotate(-90deg)}
@@ -2007,6 +2009,46 @@ document.addEventListener('DOMContentLoaded', function(){
 			container.appendChild(g.yearDiv);
 			if(g.cardsDiv) container.appendChild(g.cardsDiv);
 		});
+	})();
+
+	// Compute and display per-year totals (added dynamically; no static HTML structure changes)
+	(function computeYearTotals(){
+		// remove any existing totals to avoid duplicates
+		document.querySelectorAll('.year-total').forEach(function(n){ n.parentNode.removeChild(n); });
+		var container = document.querySelector('.container');
+		if(!container) return;
+		var nodes = Array.from(container.children);
+		for(var i=0;i<nodes.length;i++){
+			var node = nodes[i];
+			if(node.classList && node.classList.contains('year')){
+				var cards = (nodes[i+1] && nodes[i+1].classList && nodes[i+1].classList.contains('cards')) ? nodes[i+1] : null;
+				if(!cards) continue;
+				var amountEls = Array.from(cards.querySelectorAll('.amount'));
+				var sum = 0;
+				var hasDecimal = false;
+				amountEls.forEach(function(a){
+					var txt = (a.textContent || '').trim().replace(/,/g,'').replace(/\s+/g,'');
+					var v = parseFloat(txt) || 0;
+					if(txt.indexOf('.') !== -1) hasDecimal = true;
+					sum += v;
+				});
+				// format number with commas; keep 2 decimals if any value had decimals
+				var nf = new Intl.NumberFormat('en-US', { minimumFractionDigits: hasDecimal ? 2 : 0, maximumFractionDigits: 2 });
+				var totalText = nf.format(sum);
+				var totalDiv = document.createElement('div');
+				totalDiv.className = 'year-total';
+				totalDiv.style.margin = '10px 0 22px';
+				totalDiv.style.padding = '8px 12px';
+				totalDiv.style.background = 'linear-gradient(90deg,#fff,#f7fafc)';
+				totalDiv.style.borderLeft = '4px solid var(--accent)';
+				totalDiv.style.borderRadius = '6px';
+				totalDiv.style.fontWeight = '600';
+				totalDiv.style.color = 'var(--muted)';
+				totalDiv.innerHTML = 'Total for <strong>' + ( (node.textContent||'').trim() ) + '</strong>: <span style="color:var(--amount-color); background:var(--amount-bg); padding:4px 8px; border-radius:6px; font-weight:700; margin-left:8px;">' + totalText + '</span>';
+				// insert the total immediately before the cards (so it appears under the year header)
+				cards.parentNode.insertBefore(totalDiv, cards);
+			}
+		}
 	})();
 
 });
